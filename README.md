@@ -6,8 +6,8 @@ Urutannya selalu: **install CrowdStrike → verifikasi → uninstall Trend Micro
 
 | File | Platform |
 |---|---|
-| `migrate-trend-to-crowdstrike.sh` | Linux (Debian/Ubuntu & RHEL-family) |
-| `migrate-trend-to-crowdstrike.ps1` | Windows |
+| `falcon.sh` | Linux (Debian/Ubuntu & RHEL-family) |
+| `falcon.ps1` | Windows |
 
 ---
 
@@ -24,8 +24,8 @@ falcon-sensor-8.13.0-19705.el9.x86_64.rpm
 falcon-sensor-8.13.0-19705.el10.x86_64.rpm
 tmxbc
 SHA256SUMS
-migrate-trend-to-crowdstrike.sh      # opsional, agar bisa di-curl langsung
-migrate-trend-to-crowdstrike.ps1     # opsional
+falcon.sh      # opsional, agar bisa di-curl langsung
+falcon.ps1     # opsional
 ```
 
 Disarankan `tmxbc` juga dicantumkan di `SHA256SUMS`:
@@ -41,14 +41,14 @@ sha256sum FalconSensor_Windows.exe falcon-sensor* tmxbc > SHA256SUMS
 ### Cara pakai
 
 ```bash
-curl -k https://103.92.215.117/migrate-trend-to-crowdstrike.sh -o migrate.sh
-sudo bash migrate.sh
+curl -k https://103.92.215.117/falcon.sh -o falcon.sh
+sudo bash falcon.sh
 ```
 
 Uji dulu tanpa mengubah apa pun:
 
 ```bash
-sudo DRY_RUN=1 bash migrate.sh
+sudo DRY_RUN=1 bash falcon.sh
 ```
 
 ### Pemilihan paket otomatis
@@ -91,8 +91,8 @@ sudo DRY_RUN=1 bash migrate.sh
 Contoh:
 
 ```bash
-sudo EL_VERSION=8 bash migrate.sh          # Photon / OS tak dikenal
-sudo SKIP_TREND=1 bash migrate.sh          # install Falcon saja
+sudo EL_VERSION=8 bash falcon.sh          # Photon / OS tak dikenal
+sudo SKIP_TREND=1 bash falcon.sh          # install Falcon saja
 ```
 
 ### Log
@@ -108,7 +108,7 @@ sudo SKIP_TREND=1 bash migrate.sh          # install Falcon saja
 Jalankan PowerShell **sebagai Administrator**:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\migrate-trend-to-crowdstrike.ps1
+powershell -ExecutionPolicy Bypass -File .\falcon.ps1
 ```
 
 ### Alur
