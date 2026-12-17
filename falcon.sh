@@ -8,7 +8,7 @@
 #
 #  Pemakaian:
 #    export CID=<CUSTOMER-ID-FALCON>
-#    sudo -E bash falcon.sh
+#    sudo -E bash falcon.s
 #  Wajib (env var):
 #    CID=<customer id>                 Customer ID Falcon (tidak disimpan di script)
 #  Opsi (env var):
