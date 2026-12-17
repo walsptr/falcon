@@ -7,14 +7,15 @@
   2. Install dengan CID & grouping tag, tunggu service csagent RUNNING.
   3. Hanya jika Falcon jalan: uninstall agent Trend Micro (via registry uninstall entry / msiexec).
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File .\migrate-trend-to-crowdstrike.ps1
-  powershell -ExecutionPolicy Bypass -File .\migrate-trend-to-crowdstrike.ps1 -SkipTrend
+  $env:CID = "<CUSTOMER-ID-FALCON>"
+  powershell -ExecutionPolicy Bypass -File .\falcon.ps1
+  powershell -ExecutionPolicy Bypass -File .\falcon.ps1 -SkipTrend
 #>
 [CmdletBinding()]
 param(
   [string]$BaseUrl   = "https://103.92.215.117",
   [string]$Installer = "FalconSensor_Windows.exe",
-  [string]$CID       = "604AC1D619234800A3B8A5C7E552A816-7F",
+  [string]$CID       = $env:CID,   # WAJIB: set via $env:CID (tidak disimpan di script)
   [string]$Tags      = "Cloudeka-Sovereign",
   [switch]$SkipTrend,
   [switch]$SecureTls,          # pakai untuk MEWAJIBKAN validasi sertifikat (default: diabaikan karena akses via IP)
@@ -79,9 +80,13 @@ function Test-FalconRunning {
   return ($s -and $s.Status -eq 'Running')
 }
 
+if ([string]::IsNullOrWhiteSpace($CID)) { Fail "CID belum di-set. Jalankan: `$env:CID = `"<customer-id>`" lalu ulangi." }
+if ($CID -notmatch '^[0-9A-Fa-f]{32}-[0-9A-Fa-f]{2}$') { Fail "Format CID tidak valid (harus 32 hex + '-' + 2 hex checksum)." }
+
 Log "Host    : $env:COMPUTERNAME"
 Log "OS      : $((Get-CimInstance Win32_OperatingSystem).Caption)"
 Log "Sumber  : $BaseUrl"
+Log ("CID     : " + $CID.Substring(0,6) + "****" + $CID.Substring($CID.Length-3))
 Log "Log     : $LogFile"
 
 # ------------------------- 1. Install CrowdStrike ----------------------------
