@@ -2,6 +2,7 @@
 # =============================================================================
 #  Migrasi EDR Linux: Install CrowdStrike Falcon -> Uninstall Trend Micro
 #  - Debian/Ubuntu      : falcon-sensor_<ver>_amd64.deb
+#  - VyOS (1.3/1.4/1.5)  : falcon-sensor_<ver>_amd64.deb (tanpa apt repo)
 #  - RHEL-family 7/8/9/10: falcon-sensor-<ver>.el<N>.x86_64.rpm
 #  Trend Micro hanya di-uninstall jika Falcon sudah terpasang & berjalan.
 #
@@ -16,6 +17,9 @@
 #    EL_VERSION=8                      paksa versi EL (mis. untuk Photon/Amazon Linux)
 #    SKIP_TREND=1                      hanya install CrowdStrike
 #    DRY_RUN=1                         tampilkan rencana tanpa eksekusi
+#    FALCON_BACKEND=auto|bpf|kernel    backend sensor (default VyOS: auto, lainnya: default sensor)
+#    VYOS_PERSIST=1                    VyOS: simpan .deb + hook di /config agar sensor
+#                                      ter-install ulang otomatis setelah upgrade image (default 1)
 # =============================================================================
 set -Eeuo pipefail
 
@@ -27,6 +31,10 @@ TAGS="${TAGS:-Cloudeka-Sovereign}"
 INSECURE="${INSECURE:-1}"
 SKIP_TREND="${SKIP_TREND:-0}"
 DRY_RUN="${DRY_RUN:-0}"
+FALCON_BACKEND="${FALCON_BACKEND:-}"
+VYOS_PERSIST="${VYOS_PERSIST:-1}"
+VYOS_DIR="/config/crowdstrike"
+VYOS_HOOK="/config/scripts/vyos-postconfig-bootup.script"
 
 FALCONCTL="/opt/CrowdStrike/falconctl"
 WORKDIR="$(mktemp -d /tmp/edr-migrate.XXXXXX)"
@@ -87,8 +95,18 @@ OS_LIKE="${ID_LIKE:-}"
 OS_VER="${VERSION_ID:-0}"
 OS_MAJOR="${OS_VER%%.*}"
 
+# VyOS: os-release bisa ID=vyos atau masih ID=debian (1.3), jadi cek juga direktori khas VyOS
+IS_VYOS=0
+if [[ "$OS_ID" == "vyos" || -d /opt/vyatta || -d /usr/libexec/vyos || -f /config/config.boot ]]; then
+  IS_VYOS=1
+fi
+
 PKG_TYPE=""
-if [[ "$OS_ID" =~ ^(debian|ubuntu|linuxmint|pop|kali)$ ]] || [[ " $OS_LIKE " == *" debian "* ]]; then
+if [[ "$IS_VYOS" == "1" ]]; then
+  PKG_TYPE="deb"
+  PKG_FILE="falcon-sensor_${FALCON_VERSION}_amd64.deb"
+  FALCON_BACKEND="${FALCON_BACKEND:-auto}"   # kernel VyOS custom -> biarkan sensor memilih kernel/BPF
+elif [[ "$OS_ID" =~ ^(debian|ubuntu|linuxmint|pop|kali)$ ]] || [[ " $OS_LIKE " == *" debian "* ]]; then
   PKG_TYPE="deb"
   PKG_FILE="falcon-sensor_${FALCON_VERSION}_amd64.deb"
 elif [[ "$OS_ID" =~ ^(rhel|centos|rocky|almalinux|ol|fedora|amzn|photon)$ ]] \
@@ -111,7 +129,7 @@ else
 fi
 
 log "Host      : $(hostname)"
-log "OS        : ${PRETTY_NAME:-$OS_ID $OS_VER}"
+log "OS        : ${PRETTY_NAME:-$OS_ID $OS_VER}$([[ "$IS_VYOS" == "1" ]] && echo " [VyOS, kernel $(uname -r)]")"
 log "Paket     : $PKG_TYPE -> $PKG_FILE"
 log "Sumber    : $BASE_URL"
 log "CID       : ${CID:0:6}****${CID: -3}"
@@ -128,13 +146,40 @@ falcon_installed() {
   fi
 }
 
+check_deb_deps() {  # check_deb_deps <file.deb> : pastikan semua Depends sudah terpasang
+  local deb="$1" deps missing=() groups=() alts=() group alt name ok
+  deps="$(dpkg-deb -f "$deb" Depends 2>/dev/null || true)"
+  [[ -n "$deps" ]] || { log "Paket tidak punya Depends."; return 0; }
+  IFS=',' read -ra groups <<< "$deps"
+  for group in "${groups[@]}"; do
+    ok=0
+    IFS='|' read -ra alts <<< "$group"
+    for alt in "${alts[@]}"; do
+      name="$(awk '{print $1}' <<< "$alt")"; name="${name%%:*}"
+      [[ -z "$name" ]] && continue
+      if grep -q "install ok installed" <<< "$(dpkg-query -W -f='${Status}' "$name" 2>/dev/null || true)"; then ok=1; break; fi
+    done
+    [[ "$ok" == "1" ]] || missing+=("$(echo "$group" | xargs)")
+  done
+  if (( ${#missing[@]} )); then
+    die "Dependency belum terpasang di VyOS: $(IFS=';'; echo "${missing[*]}"). Taruh .deb-nya (Debian versi yang sama dengan basis VyOS) di $BASE_URL lalu dpkg -i manual."
+  fi
+  log "Dependency .deb lengkap."
+}
+
 install_falcon() {
   download "SHA256SUMS" "$WORKDIR/SHA256SUMS" || warn "SHA256SUMS gagal diunduh."
   download "$PKG_FILE" "$WORKDIR/$PKG_FILE"
   verify_sha256 "$WORKDIR/$PKG_FILE" "$PKG_FILE"
 
   log "Install $PKG_FILE ..."
-  if [[ "$PKG_TYPE" == "deb" ]]; then
+  if [[ "$IS_VYOS" == "1" ]]; then
+    # VyOS tidak punya repo Debian: apt-get -f install tidak bisa dipakai (bahkan bisa
+    # mengusulkan menghapus paket). Cek dependency dulu, lalu dpkg -i saja.
+    check_deb_deps "$WORKDIR/$PKG_FILE"
+    run dpkg -i "$WORKDIR/$PKG_FILE" \
+      || die "dpkg -i gagal di VyOS. Lihat output di atas; dependency harus dipasang manual via .deb."
+  elif [[ "$PKG_TYPE" == "deb" ]]; then
     if ! run dpkg -i "$WORKDIR/$PKG_FILE"; then
       warn "dpkg gagal (kemungkinan dependency), mencoba apt-get -f install ..."
       run apt-get -y -f install
@@ -161,7 +206,9 @@ fi
 [[ "$DRY_RUN" == "1" || -x "$FALCONCTL" ]] || die "$FALCONCTL tidak ditemukan setelah instalasi."
 
 log "Set CID & tags ..."
-run "$FALCONCTL" -s -f --cid="$CID" --tags="$TAGS"
+FALCON_OPTS=(-s -f --cid="$CID" --tags="$TAGS")
+[[ -n "$FALCON_BACKEND" ]] && FALCON_OPTS+=(--backend="$FALCON_BACKEND")
+run "$FALCONCTL" "${FALCON_OPTS[@]}"
 
 log "Enable & start falcon-sensor ..."
 run systemctl enable falcon-sensor >/dev/null 2>&1 || true
@@ -187,8 +234,75 @@ if [[ "$DRY_RUN" != "1" ]]; then
   else
     warn "AID belum muncul (sensor belum terhubung ke cloud CrowdStrike). Service aktif, lanjut. Cek koneksi outbound 443 ke cloud Falcon."
   fi
+
+  if grep -qi 'rfm-state=true' <<< "$("$FALCONCTL" -g --rfm-state 2>/dev/null || true)"; then
+    warn "Sensor dalam Reduced Functionality Mode (kernel $(uname -r) belum didukung)."
+    [[ "$IS_VYOS" == "1" ]] && warn "VyOS: coba FALCON_BACKEND=bpf, atau cek dukungan kernel VyOS di console Falcon."
+  fi
 fi
 log "CrowdStrike OK."
+
+# ----------------------------- 2b. Persistensi VyOS --------------------------
+# Paket yang dipasang via dpkg hanya hidup di image VyOS saat ini. Setelah
+# 'add system image' (upgrade), sensor hilang. /config ikut dibawa ke image baru,
+# jadi simpan .deb + config di sana dan pasang ulang saat boot.
+vyos_persist() {
+  local deb_src="$WORKDIR/$PKG_FILE"
+  if [[ ! -s "$deb_src" ]]; then
+    download "$PKG_FILE" "$deb_src"
+    verify_sha256 "$deb_src" "$PKG_FILE"
+  fi
+  install -d -m 700 "$VYOS_DIR"
+  install -m 600 "$deb_src" "$VYOS_DIR/$PKG_FILE"
+  local old_umask; old_umask="$(umask)"; umask 077
+  cat > "$VYOS_DIR/falcon.conf" <<EOF
+CID='$CID'
+TAGS='$TAGS'
+BACKEND='$FALCON_BACKEND'
+PKG='$PKG_FILE'
+EOF
+  cat > "$VYOS_DIR/reinstall.sh" <<'EOF'
+#!/bin/bash
+# Auto-generated oleh falcon.sh: pasang ulang CrowdStrike Falcon setelah upgrade image VyOS.
+DIR=/config/crowdstrike
+exec >>/var/log/falcon-reinstall.log 2>&1
+echo "[$(date '+%F %T')] cek falcon-sensor (image: $(uname -r))"
+. "$DIR/falcon.conf"
+if ! dpkg -s falcon-sensor >/dev/null 2>&1; then
+  echo "falcon-sensor tidak ada, install $PKG"
+  dpkg -i "$DIR/$PKG" || { echo "dpkg -i gagal"; exit 1; }
+  OPTS=(-s -f --cid="$CID" --tags="$TAGS")
+  [ -n "$BACKEND" ] && OPTS+=(--backend="$BACKEND")
+  /opt/CrowdStrike/falconctl "${OPTS[@]}"
+fi
+systemctl enable falcon-sensor >/dev/null 2>&1
+systemctl start falcon-sensor
+systemctl is-active falcon-sensor
+EOF
+  chmod 700 "$VYOS_DIR/reinstall.sh"
+  umask "$old_umask"
+
+  if [[ ! -f "$VYOS_HOOK" ]]; then
+    printf '#!/bin/sh\n' > "$VYOS_HOOK"
+    chmod 755 "$VYOS_HOOK"
+  fi
+  if ! grep -q '>>> crowdstrike-falcon >>>' "$VYOS_HOOK"; then
+    cat >> "$VYOS_HOOK" <<EOF
+# >>> crowdstrike-falcon >>>
+[ -x $VYOS_DIR/reinstall.sh ] && $VYOS_DIR/reinstall.sh || true
+# <<< crowdstrike-falcon <<<
+EOF
+  fi
+  log "VyOS: .deb + reinstall hook disimpan di $VYOS_DIR (dipanggil dari $VYOS_HOOK)."
+}
+
+if [[ "$IS_VYOS" == "1" && "$VYOS_PERSIST" == "1" ]]; then
+  if [[ "$DRY_RUN" == "1" ]]; then
+    echo "  (dry-run) simpan $PKG_FILE + falcon.conf + reinstall.sh ke $VYOS_DIR, tambah hook di $VYOS_HOOK"
+  else
+    vyos_persist
+  fi
+fi
 
 # ----------------------------- 3. Uninstall Trend Micro ----------------------
 if [[ "$SKIP_TREND" == "1" ]]; then
