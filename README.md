@@ -41,14 +41,19 @@ sha256sum FalconSensor_Windows.exe falcon-sensor* tmxbc > SHA256SUMS
 ### Cara pakai
 
 ```bash
+export CID=<CUSTOMER-ID-FALCON>
 curl -k https://103.92.215.117/falcon.sh -o falcon.sh
-sudo bash falcon.sh
+sudo -E bash falcon.sh
 ```
+
+> **CID tidak disimpan di script.** Wajib di-set lewat environment variable `CID`.
+> Gunakan `sudo -E` agar variabel ikut terbawa, atau langsung: `sudo CID=<CUSTOMER-ID-FALCON> bash falcon.sh`.
+> Script menolak jalan bila `CID` kosong atau formatnya bukan `<32 hex>-<2 hex>`.
 
 Uji dulu tanpa mengubah apa pun:
 
 ```bash
-sudo DRY_RUN=1 bash falcon.sh
+sudo -E DRY_RUN=1 bash falcon.sh
 ```
 
 ### Pemilihan paket otomatis
@@ -81,7 +86,7 @@ sudo DRY_RUN=1 bash falcon.sh
 |---|---|---|
 | `BASE_URL` | `https://103.92.215.117` | Sumber file |
 | `FALCON_VERSION` | `8.13.0-19705` | Versi installer |
-| `CID` | `604AC1D6...-7F` | Customer ID Falcon |
+| `CID` | **wajib, tanpa default** | Customer ID Falcon |
 | `TAGS` | `Cloudeka-Sovereign` | Sensor grouping tag |
 | `INSECURE` | `1` | Abaikan validasi sertifikat TLS (`0` untuk mewajibkan) |
 | `EL_VERSION` | otomatis | Paksa versi EL: `7`, `8`, `9`, `10` |
@@ -91,8 +96,8 @@ sudo DRY_RUN=1 bash falcon.sh
 Contoh:
 
 ```bash
-sudo EL_VERSION=8 bash falcon.sh          # Photon / OS tak dikenal
-sudo SKIP_TREND=1 bash falcon.sh          # install Falcon saja
+sudo -E EL_VERSION=8 bash falcon.sh          # Photon / OS tak dikenal
+sudo -E SKIP_TREND=1 bash falcon.sh          # install Falcon saja
 ```
 
 ### Log
@@ -108,8 +113,11 @@ sudo SKIP_TREND=1 bash falcon.sh          # install Falcon saja
 Jalankan PowerShell **sebagai Administrator**:
 
 ```powershell
+$env:CID = "<CUSTOMER-ID-FALCON>"
 powershell -ExecutionPolicy Bypass -File .\falcon.ps1
 ```
+
+> **CID tidak disimpan di script.** Diambil dari `$env:CID` (atau parameter `-CID`). Script berhenti bila kosong atau formatnya tidak valid.
 
 ### Alur
 
@@ -131,7 +139,7 @@ powershell -ExecutionPolicy Bypass -File .\falcon.ps1
 |---|---|---|
 | `-BaseUrl` | `https://103.92.215.117` | Sumber file |
 | `-Installer` | `FalconSensor_Windows.exe` | Nama file installer |
-| `-CID` | `604AC1D6...-7F` | Customer ID Falcon |
+| `-CID` | `$env:CID` (**wajib**) | Customer ID Falcon |
 | `-Tags` | `Cloudeka-Sovereign` | Sensor grouping tag |
 | `-SkipTrend` | — | Hanya install CrowdStrike |
 | `-SecureTls` | — | Wajibkan validasi sertifikat TLS |
@@ -170,6 +178,7 @@ Pastikan host juga muncul di console Falcon (Host Management) dengan tag yang be
 | Uninstall `ds_agent` gagal / Windows exit `1603` | **Agent Self Protection** Trend Micro aktif | Nonaktifkan dari console Trend Micro, jalankan ulang script |
 | AID tidak muncul | Sensor belum terhubung ke cloud Falcon | Cek outbound TCP 443 ke cloud CrowdStrike, proxy, firewall |
 | `falcon-sensor` tidak aktif | Kernel tidak didukung / dependency kurang | `journalctl -u falcon-sensor`, cek Sensor Support di console Falcon |
+| `CID belum di-set` | Lupa `export CID` atau `sudo` tanpa `-E` | `export CID=...` lalu `sudo -E bash falcon.sh` |
 | Download gagal (TLS) | Sertifikat self-signed di server IP | Biarkan `INSECURE=1` (default) |
 | `Checksum ... TIDAK cocok` | File korup / versi berbeda | Upload ulang file, regenerasi `SHA256SUMS` |
 | `OS tidak dikenali` / Photon / Fedora | Tidak ada mapping EL otomatis | Jalankan dengan `EL_VERSION=<N>` |
