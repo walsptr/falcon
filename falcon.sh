@@ -6,7 +6,10 @@
 #  Trend Micro hanya di-uninstall jika Falcon sudah terpasang & berjalan.
 #
 #  Pemakaian:
-#    sudo bash migrate-trend-to-crowdstrike.sh
+#    export CID=<CUSTOMER-ID-FALCON>
+#    sudo -E bash falcon.sh
+#  Wajib (env var):
+#    CID=<customer id>                 Customer ID Falcon (tidak disimpan di script)
 #  Opsi (env var):
 #    BASE_URL=https://103.92.215.117   sumber file
 #    INSECURE=1                        abaikan sertifikat TLS (default 1, karena akses via IP)
@@ -19,7 +22,7 @@ set -Eeuo pipefail
 # ----------------------------- Konfigurasi -----------------------------------
 BASE_URL="${BASE_URL:-https://103.92.215.117}"
 FALCON_VERSION="${FALCON_VERSION:-8.13.0-19705}"
-CID="${CID:-604AC1D619234800A3B8A5C7E552A816-7F}"
+CID="${CID:-}"   # WAJIB di-set via environment: export CID=...
 TAGS="${TAGS:-Cloudeka-Sovereign}"
 INSECURE="${INSECURE:-1}"
 SKIP_TREND="${SKIP_TREND:-0}"
@@ -31,6 +34,8 @@ LOGFILE="/var/log/edr-migrate-$(date +%Y%m%d-%H%M%S).log"
 
 # ----------------------------- Utilitas --------------------------------------
 [[ $EUID -eq 0 ]] || { echo "[ERROR] Jalankan sebagai root (sudo)."; exit 1; }
+[[ -n "$CID" ]] || { echo "[ERROR] CID belum di-set. Jalankan: export CID=<customer-id> lalu sudo -E bash $0"; exit 1; }
+[[ "$CID" =~ ^[0-9A-Fa-f]{32}-[0-9A-Fa-f]{2}$ ]] || { echo "[ERROR] Format CID tidak valid (harus 32 hex + '-' + 2 hex checksum)."; exit 1; }
 exec > >(tee -a "$LOGFILE") 2>&1
 log()  { echo "[$(date '+%F %T')] [INFO]  $*"; }
 warn() { echo "[$(date '+%F %T')] [WARN]  $*"; }
@@ -109,6 +114,7 @@ log "Host      : $(hostname)"
 log "OS        : ${PRETTY_NAME:-$OS_ID $OS_VER}"
 log "Paket     : $PKG_TYPE -> $PKG_FILE"
 log "Sumber    : $BASE_URL"
+log "CID       : ${CID:0:6}****${CID: -3}"
 log "Log file  : $LOGFILE"
 
 # ----------------------------- 1. Install CrowdStrike ------------------------
