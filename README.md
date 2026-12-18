@@ -8,14 +8,15 @@ Urutannya selalu **install CrowdStrike → verifikasi → uninstall Trend Micro*
 |---|---|---|
 | `falcon.sh` | Linux: Debian/Ubuntu, RHEL-family, VyOS | Host punya akses keluar **langsung** ke cloud CrowdStrike |
 | `falcon-proxy.sh` | Linux: Debian/Ubuntu, RHEL-family | Host hanya bisa keluar **lewat HTTP proxy** |
-| `falcon.ps1` | Windows | Host Windows (akses langsung) |
+| `falcon.ps1` | Windows | Host Windows, akses **langsung** |
+| `falcon-proxy.ps1` | Windows | Host Windows, **lewat HTTP proxy** |
 
 **Pilih script yang mana?**
 
 ```
 Host bisa curl https://ts01-b.cloudsink.net langsung?
-  ├─ Ya    → falcon.sh
-  └─ Tidak → harus lewat proxy → falcon-proxy.sh
+  ├─ Ya    → falcon.sh       (Windows: falcon.ps1)
+  └─ Tidak → harus lewat proxy → falcon-proxy.sh (Windows: falcon-proxy.ps1)
 ```
 
 ---
@@ -38,7 +39,7 @@ Ada dua sumber file:
 
 | Sumber | Isi |
 |---|---|
-| Repo GitHub `walsptr/falcon` (`https://raw.githubusercontent.com/walsptr/falcon/main/<file>`) | Script: `falcon.sh`, `falcon-proxy.sh`, `falcon.ps1` |
+| Repo GitHub `walsptr/falcon` (`https://raw.githubusercontent.com/walsptr/falcon/main/<file>`) | Script: `falcon.sh`, `falcon-proxy.sh`, `falcon.ps1`, `falcon-proxy.ps1` |
 | Server file internal `https://103.92.215.117/<nama-file>` (`BASE_URL`) | Installer, `tmxbc`, `SHA256SUMS` |
 
 Isi server file:
@@ -54,7 +55,7 @@ tmxbc
 SHA256SUMS
 ```
 
-> Script (`falcon.sh`, `falcon-proxy.sh`, `falcon.ps1`) diambil dari repo GitHub ini, bukan dari server file. Server file hanya menyimpan installer, `tmxbc`, dan `SHA256SUMS`.
+> Script (`falcon.sh`, `falcon-proxy.sh`, `falcon.ps1`, `falcon-proxy.ps1`) diambil dari repo GitHub ini, bukan dari server file. Server file hanya menyimpan installer, `tmxbc`, dan `SHA256SUMS`.
 
 Buat `SHA256SUMS` dan sertakan juga `tmxbc` di dalamnya:
 
@@ -319,15 +320,54 @@ powershell -ExecutionPolicy Bypass -File .\falcon.ps1
 | `-SecureTls` | — | Wajibkan validasi sertifikat TLS |
 | `-TrendPatterns` | Deep Security Agent, Workload Security, Vision One Endpoint, Endpoint Basecamp | Pola `DisplayName` produk Trend Micro yang di-uninstall |
 
-### Windows di belakang proxy
+### Windows di belakang proxy (`falcon-proxy.ps1`)
 
-`falcon.ps1` belum punya varian proxy. Untuk host Windows yang harus lewat proxy, install manual dengan parameter proxy dari installer Falcon:
+Alurnya sama dengan `falcon.ps1`, dengan beberapa tambahan:
+
+- cek koneksi TCP ke proxy sebelum mulai,
+- download installer dan `SHA256SUMS` lewat proxy (`Invoke-WebRequest -Proxy`),
+- install sensor dengan parameter proxy:
+  ```
+  FalconSensor_Windows.exe /install /quiet /norestart CID=<CID> GROUPING_TAGS="Cloudeka-Sovereign" APP_PROXYNAME=172.22.70.85 APP_PROXYPORT=3128 PROXYDISABLE=0
+  ```
+- menunggu **AID** muncul (default maksimal 120 detik). **Kalau AID tidak muncul, script berhenti dan Trend Micro tidak di-uninstall**, supaya host tidak dibiarkan tanpa EDR yang terhubung ke cloud.
+
+Prasyarat di sisi proxy sama dengan [varian Linux](#prasyarat-proxy).
+
+**Cara pakai.** Jalankan PowerShell **sebagai Administrator**. Script-nya juga di-download lewat proxy:
 
 ```powershell
-.\FalconSensor_Windows.exe /install /quiet /norestart CID=<CID> GROUPING_TAGS="Cloudeka-Sovereign" APP_PROXYNAME=172.22.70.85 APP_PROXYPORT=3128
+$Proxy = "http://172.22.70.85:3128"
+Invoke-WebRequest -UseBasicParsing -Proxy $Proxy https://raw.githubusercontent.com/walsptr/falcon/main/falcon-proxy.ps1 -OutFile .\falcon-proxy.ps1
+
+$env:CID = "<CUSTOMER-ID-FALCON>"
+powershell -ExecutionPolicy Bypass -File .\falcon-proxy.ps1
 ```
 
-Setelah `csagent` RUNNING dan host terlihat di console Falcon, jalankan `falcon.ps1` untuk tahap uninstall Trend Micro. Langkah install akan dilewati karena `csagent` sudah berjalan.
+Contoh lain:
+
+```powershell
+# proxy bukan default
+powershell -ExecutionPolicy Bypass -File .\falcon-proxy.ps1 -ProxyHost 10.10.10.5 -ProxyPort 8080
+
+# tahap 1: install Falcon saja, pastikan host online di console
+powershell -ExecutionPolicy Bypass -File .\falcon-proxy.ps1 -SkipTrend
+
+# server file internal bisa dijangkau langsung, hanya trafik sensor yang lewat proxy
+powershell -ExecutionPolicy Bypass -File .\falcon-proxy.ps1 -NoDownloadProxy
+```
+
+**Parameter tambahan** (selain parameter `falcon.ps1`):
+
+| Parameter | Default | Keterangan |
+|---|---|---|
+| `-ProxyHost` | `172.22.70.85` | Host/IP proxy |
+| `-ProxyPort` | `3128` | Port proxy |
+| `-NoDownloadProxy` | — | Download dari `-BaseUrl` langsung, tanpa proxy |
+| `-AidTimeoutSec` | `120` | Lama menunggu AID muncul |
+| `-AllowNoAid` | — | Tetap uninstall Trend Micro walau AID belum muncul (**tidak disarankan**) |
+
+> ⚠️ Di Windows, setting proxy hanya diterapkan **saat instalasi**. Kalau `csagent` sudah RUNNING (misalnya dulu dipasang dengan `falcon.ps1` tanpa proxy), script melewati instalasi dan proxy tidak diubah. Kalau AID tidak muncul, uninstall Falcon dulu, lalu jalankan ulang `falcon-proxy.ps1`.
 
 ### Log
 
@@ -354,6 +394,7 @@ sudo ss -tnp | grep falcon-sensor
 **Windows**
 ```powershell
 sc.exe query csagent
+Get-NetTCPConnection -RemoteAddress 172.22.70.85 -RemotePort 3128 -State Established   # khusus varian proxy
 Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\* | ? DisplayName -like "Trend Micro*"
 ```
 
