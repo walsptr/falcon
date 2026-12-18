@@ -164,12 +164,16 @@ install_rpm() {
   elif command -v tdnf >/dev/null 2>&1; then pm=tdnf
   fi
   if [[ -n "$pm" ]]; then
-    log "Install via $pm (semua repo dinonaktifkan) ..."
-    if run "$pm" -y --disablerepo='*' "$sub" "$f"; then return 0; fi
+    # Plugin subscription-manager/product-id (RHEL) selalu menghubungi Red Hat (RHSM)
+    # walau semua repo dimatikan -> bisa hang lama di host tanpa internet.
+    local nop=()
+    [[ "$pm" != "tdnf" ]] && nop+=(--disableplugin=subscription-manager,product-id)
+    log "Install via $pm (semua repo & plugin subscription-manager dinonaktifkan) ..."
+    if run timeout 300 "$pm" -y ${nop[@]+"${nop[@]}"} --disablerepo='*' "$sub" "$f"; then return 0; fi
     warn "Install tanpa repo gagal (kemungkinan dependency kurang). Coba lagi memakai repo, repo yang tak terjangkau dilewati ..."
     local opts=()
     [[ "$pm" != "tdnf" ]] && opts+=(--setopt=skip_if_unavailable=True --setopt=proxy="$PROXY_URL")
-    if run "$pm" -y ${opts[@]+"${opts[@]}"} "$sub" "$f"; then return 0; fi
+    if run timeout 600 "$pm" -y ${nop[@]+"${nop[@]}"} ${opts[@]+"${opts[@]}"} "$sub" "$f"; then return 0; fi
     warn "$pm gagal, mencoba rpm -ivh ..."
   fi
   if run rpm -ivh "$f"; then return 0; fi
