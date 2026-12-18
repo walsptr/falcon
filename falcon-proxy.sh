@@ -13,7 +13,7 @@
 #  Wajib (env var):
 #    CID=<customer id>                 Customer ID Falcon (tidak disimpan di script)
 #  Opsi (env var):
-#    PROXY_HOST=172.22.0.242           host proxy
+#    PROXY_HOST=172.22.70.85           host proxy
 #    PROXY_PORT=3128                   port proxy
 #    DOWNLOAD_VIA_PROXY=1              download file dari BASE_URL lewat proxy (0 = langsung)
 #    BASE_URL=https://103.92.215.117   sumber file
@@ -151,6 +151,31 @@ falcon_installed() {
   fi
 }
 
+# Install RPM lokal tanpa bergantung pada repo yang mungkin mati / tak terjangkau
+# (mis. docker-ce, repo RHEL dengan subscription expired, host tanpa internet).
+#  1) dnf/yum/tdnf --disablerepo='*'  -> cukup bila dependency sudah terpasang
+#  2) pakai repo, tapi lewati repo yang tak terjangkau
+#     (untuk falcon-proxy.sh: metadata repo diunduh lewat proxy)
+#  3) rpm -ivh                         -> fallback terakhir
+install_rpm() {
+  local f="$1" pm="" sub="install"
+  if   command -v dnf  >/dev/null 2>&1; then pm=dnf
+  elif command -v yum  >/dev/null 2>&1; then pm=yum; sub=localinstall
+  elif command -v tdnf >/dev/null 2>&1; then pm=tdnf
+  fi
+  if [[ -n "$pm" ]]; then
+    log "Install via $pm (semua repo dinonaktifkan) ..."
+    if run "$pm" -y --disablerepo='*' "$sub" "$f"; then return 0; fi
+    warn "Install tanpa repo gagal (kemungkinan dependency kurang). Coba lagi memakai repo, repo yang tak terjangkau dilewati ..."
+    local opts=()
+    [[ "$pm" != "tdnf" ]] && opts+=(--setopt=skip_if_unavailable=True --setopt=proxy="$PROXY_URL")
+    if run "$pm" -y ${opts[@]+"${opts[@]}"} "$sub" "$f"; then return 0; fi
+    warn "$pm gagal, mencoba rpm -ivh ..."
+  fi
+  if run rpm -ivh "$f"; then return 0; fi
+  die "Install $f gagal. Dependency yang dibutuhkan: $(rpm -qpR "$f" 2>/dev/null | grep -v '^rpmlib' | tr '\n' ' ')"
+}
+
 install_falcon() {
   download "SHA256SUMS" "$WORKDIR/SHA256SUMS" || warn "SHA256SUMS gagal diunduh."
   download "$PKG_FILE" "$WORKDIR/$PKG_FILE"
@@ -163,15 +188,7 @@ install_falcon() {
       run apt-get -y -f install
     fi
   else
-    if command -v dnf >/dev/null 2>&1; then
-      run dnf -y install "$WORKDIR/$PKG_FILE"
-    elif command -v yum >/dev/null 2>&1; then
-      run yum -y localinstall "$WORKDIR/$PKG_FILE"
-    elif command -v tdnf >/dev/null 2>&1; then
-      run tdnf -y install "$WORKDIR/$PKG_FILE"
-    else
-      run rpm -ivh "$WORKDIR/$PKG_FILE"
-    fi
+    install_rpm "$WORKDIR/$PKG_FILE"
   fi
 }
 
