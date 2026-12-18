@@ -160,7 +160,7 @@ Sebelum menjalankan script, pastikan dulu hal-hal berikut di sisi proxy/firewall
 
 | Kebutuhan | Keterangan |
 |---|---|
-| Host → proxy | TCP ke `PROXY_HOST:PROXY_PORT` (default `172.22.0.242:3128`) diizinkan |
+| Host → proxy | TCP ke `PROXY_HOST:PROXY_PORT` (default `172.22.70.85:3128`) diizinkan |
 | Method `CONNECT` ke port 443 | Sensor membuka tunnel TLS ke cloud CrowdStrike lewat `CONNECT` |
 | **Tanpa SSL inspection** | Sensor memakai certificate pinning. Kalau proxy melakukan TLS interception (bump), sensor tidak akan pernah terhubung (AID tidak muncul). Kecualikan domain CrowdStrike dari SSL inspection. |
 | Tanpa autentikasi proxy | `falconctl` hanya menerima host dan port, tanpa username/password |
@@ -171,13 +171,13 @@ Cek cepat dari host target sebelum menjalankan script:
 
 ```bash
 # proxy bisa dijangkau?
-timeout 5 bash -c 'exec 3<>/dev/tcp/172.22.0.242/3128' && echo "proxy OK"
+timeout 5 bash -c 'exec 3<>/dev/tcp/172.22.70.85/3128' && echo "proxy OK"
 
 # proxy mengizinkan CONNECT ke cloud CrowdStrike? (harus muncul "HTTP/1.1 200 Connection established")
-curl -sv -x http://172.22.0.242:3128 https://ts01-b.cloudsink.net -o /dev/null 2>&1 | grep -E "HTTP/1.1 200|Connection established|403|407"
+curl -sv -x http://172.22.70.85:3128 https://ts01-b.cloudsink.net -o /dev/null 2>&1 | grep -E "HTTP/1.1 200|Connection established|403|407"
 
 # server file bisa diakses lewat proxy?
-curl -kI -x http://172.22.0.242:3128 https://103.92.215.117/SHA256SUMS
+curl -kI -x http://172.22.70.85:3128 https://103.92.215.117/SHA256SUMS
 ```
 
 ### Cara pakai
@@ -195,7 +195,7 @@ sudo -E PROXY_HOST=10.10.10.5 PROXY_PORT=8080 bash falcon-proxy.sh
 ```
 
 > Host di belakang proxy biasanya tidak bisa langsung menjangkau GitHub. Download script-nya lewat proxy:
-> `curl -fsSL -x http://172.22.0.242:3128 https://raw.githubusercontent.com/walsptr/falcon/main/falcon-proxy.sh -o falcon-proxy.sh`
+> `curl -fsSL -x http://172.22.70.85:3128 https://raw.githubusercontent.com/walsptr/falcon/main/falcon-proxy.sh -o falcon-proxy.sh`
 > Kalau proxy tidak mengizinkan `raw.githubusercontent.com`, salin `falcon-proxy.sh` ke host lewat `scp`.
 
 Uji coba tanpa mengubah apa pun:
@@ -230,7 +230,7 @@ Semua opsi `falcon.sh` (kecuali `FALCON_BACKEND` dan `VYOS_PERSIST`) berlaku di 
 
 | Variabel | Default | Keterangan |
 |---|---|---|
-| `PROXY_HOST` | `172.22.0.242` | Host/IP proxy |
+| `PROXY_HOST` | `172.22.70.85` | Host/IP proxy |
 | `PROXY_PORT` | `3128` | Port proxy |
 | `DOWNLOAD_VIA_PROXY` | `1` | `1` = download dari `BASE_URL` lewat proxy; `0` = langsung (`--noproxy "*"`), kalau server file ada di jaringan internal yang terjangkau langsung |
 
@@ -251,7 +251,7 @@ sudo -E bash falcon-proxy.sh
 Berlaku untuk VyOS, atau host yang sudah di-install dengan `falcon.sh` lalu ternyata harus lewat proxy:
 
 ```bash
-sudo /opt/CrowdStrike/falconctl -s -f --apd=FALSE --aph=172.22.0.242 --app=3128
+sudo /opt/CrowdStrike/falconctl -s -f --apd=FALSE --aph=172.22.70.85 --app=3128
 sudo systemctl restart falcon-sensor
 sudo /opt/CrowdStrike/falconctl -g --apd --aph --app --aid
 ```
@@ -314,7 +314,7 @@ powershell -ExecutionPolicy Bypass -File .\falcon.ps1
 `falcon.ps1` belum punya varian proxy. Untuk host Windows yang harus lewat proxy, install manual dengan parameter proxy dari installer Falcon:
 
 ```powershell
-.\FalconSensor_Windows.exe /install /quiet /norestart CID=<CID> GROUPING_TAGS="Cloudeka-Sovereign" APP_PROXYNAME=172.22.0.242 APP_PROXYPORT=3128
+.\FalconSensor_Windows.exe /install /quiet /norestart CID=<CID> GROUPING_TAGS="Cloudeka-Sovereign" APP_PROXYNAME=172.22.70.85 APP_PROXYPORT=3128
 ```
 
 Setelah `csagent` RUNNING dan host terlihat di console Falcon, jalankan `falcon.ps1` untuk tahap uninstall Trend Micro. Langkah install akan dilewati karena `csagent` sudah berjalan.
