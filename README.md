@@ -165,6 +165,7 @@ Sebelum menjalankan script, pastikan dulu hal-hal berikut di sisi proxy/firewall
 | **Tanpa SSL inspection** | Sensor memakai certificate pinning. Kalau proxy melakukan TLS interception (bump), sensor tidak akan pernah terhubung (AID tidak muncul). Kecualikan domain CrowdStrike dari SSL inspection. |
 | Tanpa autentikasi proxy | `falconctl` hanya menerima host dan port, tanpa username/password |
 | Allowlist domain | Domain cloud CrowdStrike sesuai region CID Anda (`*.cloudsink.net`, `*.crowdstrike.com`, dsb.). Lihat dokumentasi CrowdStrike untuk cloud Anda. |
+| Akses ke GitHub | `raw.githubusercontent.com:443` diizinkan, untuk download script |
 | Akses ke server file | Kalau `DOWNLOAD_VIA_PROXY=1`, proxy juga harus bisa menjangkau `BASE_URL` (`103.92.215.117:443`) |
 
 Cek cepat dari host target sebelum menjalankan script:
@@ -176,27 +177,36 @@ timeout 5 bash -c 'exec 3<>/dev/tcp/172.22.70.85/3128' && echo "proxy OK"
 # proxy mengizinkan CONNECT ke cloud CrowdStrike? (harus muncul "HTTP/1.1 200 Connection established")
 curl -sv -x http://172.22.70.85:3128 https://ts01-b.cloudsink.net -o /dev/null 2>&1 | grep -E "HTTP/1.1 200|Connection established|403|407"
 
+# GitHub (sumber script) bisa diakses lewat proxy?
+curl -sI -x http://172.22.70.85:3128 https://raw.githubusercontent.com/walsptr/falcon/main/falcon-proxy.sh | head -1
+
 # server file bisa diakses lewat proxy?
 curl -kI -x http://172.22.70.85:3128 https://103.92.215.117/SHA256SUMS
 ```
 
 ### Cara pakai
 
+Host di belakang proxy biasanya tidak bisa menjangkau GitHub secara langsung, jadi script-nya juga di-download **lewat proxy**:
+
 ```bash
+export PROXY=http://172.22.70.85:3128
 export CID=<CUSTOMER-ID-FALCON>
-curl -fsSL https://raw.githubusercontent.com/walsptr/falcon/main/falcon-proxy.sh -o falcon-proxy.sh
+
+curl -fsSL -x "$PROXY" https://raw.githubusercontent.com/walsptr/falcon/main/falcon-proxy.sh -o falcon-proxy.sh
 sudo -E bash falcon-proxy.sh
 ```
 
-Kalau proxy-nya bukan default:
+> `-x` hanya berlaku untuk perintah `curl` itu sendiri. Di dalam script, proxy sudah diatur lewat `PROXY_HOST`/`PROXY_PORT` (default `172.22.70.85:3128`), jadi tidak perlu `export http_proxy`/`https_proxy`.
+>
+> Kalau proxy tidak mengizinkan `raw.githubusercontent.com` (`curl` gagal dengan `403`), salin `falcon-proxy.sh` ke host lewat `scp`.
+
+Kalau proxy-nya bukan default, sesuaikan URL di `curl` dan variabel di script:
 
 ```bash
-sudo -E PROXY_HOST=10.10.10.5 PROXY_PORT=8080 bash falcon-proxy.sh
+export PROXY_HOST=10.10.10.5 PROXY_PORT=8080
+curl -fsSL -x "http://$PROXY_HOST:$PROXY_PORT" https://raw.githubusercontent.com/walsptr/falcon/main/falcon-proxy.sh -o falcon-proxy.sh
+sudo -E bash falcon-proxy.sh
 ```
-
-> Host di belakang proxy biasanya tidak bisa langsung menjangkau GitHub. Download script-nya lewat proxy:
-> `curl -fsSL -x http://172.22.70.85:3128 https://raw.githubusercontent.com/walsptr/falcon/main/falcon-proxy.sh -o falcon-proxy.sh`
-> Kalau proxy tidak mengizinkan `raw.githubusercontent.com`, salin `falcon-proxy.sh` ke host lewat `scp`.
 
 Uji coba tanpa mengubah apa pun:
 
